@@ -83,9 +83,9 @@ if [ -f "$NGINX_AVAIL" ]; then
     APP_PORT=$(grep -oE 'proxy_pass[[:space:]]+http://127\.0\.0\.1:[0-9]+' "$NGINX_AVAIL" | head -n1 | grep -oE '[0-9]+$' || true)
 fi
 
-# 2b. Si no hay vhost aún pero existe PY_PORT en .env, verificar que no esté ocupado por otra app en Nginx
-if [ -z "$APP_PORT" ] && [ -f "$PROJECT_DIR/.env" ]; then
-    ENV_PORT=$(grep -E '^PY_PORT=' "$PROJECT_DIR/.env" | head -n1 | cut -d= -f2 | tr -d '[:space:]"' || true)
+# 2b. Si no hay vhost aún pero existe PY_PORT en backend/.env, verificar que no esté ocupado por otra app en Nginx
+if [ -z "$APP_PORT" ] && [ -f "$BACKEND_DIR/.env" ]; then
+    ENV_PORT=$(sudo grep -E '^PY_PORT=' "$BACKEND_DIR/.env" 2>/dev/null | head -n1 | cut -d= -f2 | tr -d '[:space:]"' || true)
     if [ -n "$ENV_PORT" ]; then
         OTHER_NGINX=$(grep -rnE "127\.0\.0\.1:${ENV_PORT}\b" /etc/nginx/sites-enabled/ 2>/dev/null | grep -v "$DOMAIN" || true)
         if [ -z "$OTHER_NGINX" ]; then
@@ -117,20 +117,27 @@ fi
 echo -e "${GREEN}Puerto asignado para $SERVICE_NAME: 127.0.0.1:$APP_PORT${NC}"
 
 ############################################
-# 3. SINCRONIZACIÓN DE .ENV (SIN SHELL EVAL)
+# 3. SINCRONIZACIÓN DE backend/.env (AISLADO DE VITE BUILD)
 ############################################
 
 echo ""
-echo -e "${YELLOW}>> Sincronizando archivo .env de $DOMAIN...${NC}"
+echo -e "${YELLOW}>> Sincronizando archivo backend/.env de $DOMAIN...${NC}"
 
 chmod 755 "$PROJECT_DIR"
-if [ ! -f "$PROJECT_DIR/.env" ] && [ -f "$PROJECT_DIR/.env.example" ]; then
-    cp "$PROJECT_DIR/.env.example" "$PROJECT_DIR/.env"
+# Eliminar posible .env en la raíz para evitar que Vite intente leer secretos de backend
+sudo rm -f "$PROJECT_DIR/.env"
+
+ENV_FILE="$BACKEND_DIR/.env"
+if [ ! -f "$ENV_FILE" ] && [ -f "$PROJECT_DIR/.env.example" ]; then
+    sudo cp "$PROJECT_DIR/.env.example" "$ENV_FILE"
+fi
+if [ -f "$ENV_FILE" ]; then
+    sudo chown "$(whoami):$(whoami)" "$ENV_FILE"
 fi
 
-PY_HOST="127.0.0.1" PY_PORT="$APP_PORT" python3 "$BACKEND_DIR/scripts/sync_env.py" "$PROJECT_DIR/.env"
-sudo chown www-data:www-data "$PROJECT_DIR/.env"
-sudo chmod 640 "$PROJECT_DIR/.env"
+PY_HOST="127.0.0.1" PY_PORT="$APP_PORT" python3 "$BACKEND_DIR/scripts/sync_env.py" "$ENV_FILE"
+sudo chown www-data:www-data "$ENV_FILE"
+sudo chmod 640 "$ENV_FILE"
 
 ############################################
 # 4. BACKEND PYTHON + VENV + POSTGRESQL
@@ -178,7 +185,7 @@ Type=simple
 User=www-data
 Group=www-data
 WorkingDirectory=$BACKEND_DIR
-EnvironmentFile=$PROJECT_DIR/.env
+EnvironmentFile=$BACKEND_DIR/.env
 Environment=PYTHONUNBUFFERED=1
 ExecStart=$ACTIVE_VENV/bin/python $BACKEND_DIR/app.py
 Restart=always

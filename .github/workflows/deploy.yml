@@ -66,5 +66,4 @@ jobs:
             git clean -fd
 
             cd "$TARGET_APP_DIR/deploy"
-            chmod +x deploy.sh
             TARGET_BRANCH="$BRANCH" DEPLOY_BRANCH="$BRANCH" bash deploy.sh
