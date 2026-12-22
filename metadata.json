@@ -1,0 +1,6 @@
+{
+  "name": "ISAPPRO Contacto",
+  "description": "Dos formularios de contacto corporativos para ISAPPRO en React con backend en Python y persistencia SQLite.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

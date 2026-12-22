@@ -1,0 +1,70 @@
+name: Deploy ISAPPRO to AWS
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Entorno de despliegue'
+        required: true
+        default: 'production'
+        type: choice
+        options:
+          - production
+      branch:
+        description: 'Rama a desplegar'
+        required: false
+        default: 'main'
+
+concurrency:
+  group: deploy-${{ github.event.inputs.environment || 'production' }}
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    name: Despliegue (${{ github.event.inputs.environment || 'production' }})
+    runs-on: ubuntu-latest
+    environment: ${{ github.event.inputs.environment || 'production' }}
+    steps:
+      - name: Desplegar en servidor AWS vía SSH
+        uses: appleboy/ssh-action@v1.0.3
+        env:
+          DEPLOY_ENV: "${{ github.event.inputs.environment || 'production' }}"
+          DEPLOY_BRANCH: "${{ github.event.inputs.branch || github.ref_name }}"
+          AWS_HOST_BD: ${{ vars.AWS_HOST_BD || secrets.AWS_HOST_BD }}
+          AWS_SCHEME_BD: ${{ vars.AWS_SCHEME_BD || secrets.AWS_SCHEME_BD }}
+          AWS_USER_BD: ${{ vars.AWS_USER_BD || secrets.AWS_USER_BD }}
+          AWS_PASSWORD_BD: ${{ secrets.AWS_PASSWORD_BD || vars.AWS_PASSWORD_BD }}
+        with:
+          host: ${{ vars.AWS_HOST || secrets.AWS_HOST }}
+          username: ${{ vars.AWS_USERNAME || secrets.AWS_USERNAME }}
+          key: ${{ secrets.AWS_PRIVATE_KEY }}
+          command_timeout: 20m
+          timeout: 60s
+          envs: DEPLOY_ENV,DEPLOY_BRANCH,AWS_HOST_BD,AWS_SCHEME_BD,AWS_USER_BD,AWS_PASSWORD_BD
+          script: |
+            set -e
+            TARGET_APP_DIR="/var/www/isappro.raevsi.cl"
+            BRANCH="${DEPLOY_BRANCH:-main}"
+
+            echo "=== DESPLIEGUE ISAPPRO (${DEPLOY_ENV:-production} / $BRANCH) ==="
+
+            if [ ! -d "$TARGET_APP_DIR/.git" ]; then
+              echo "Clonando repositorio en $TARGET_APP_DIR..."
+              sudo mkdir -p "$TARGET_APP_DIR"
+              sudo chown -R "$(whoami):$(whoami)" "$TARGET_APP_DIR"
+              git clone https://github.com/respinozav/isappro.raevsi.cl.git "$TARGET_APP_DIR"
+            fi
+
+            sudo chown -R "$(whoami):$(whoami)" "$TARGET_APP_DIR"
+            cd "$TARGET_APP_DIR"
+            git fetch origin "$BRANCH" || git fetch origin
+            git checkout "$BRANCH" || git checkout -B "$BRANCH" "origin/$BRANCH"
+            git reset --hard "origin/$BRANCH"
+            git clean -fd
+
+            cd "$TARGET_APP_DIR/deploy"
+            chmod +x deploy.sh
+            TARGET_BRANCH="$BRANCH" DEPLOY_BRANCH="$BRANCH" bash deploy.sh

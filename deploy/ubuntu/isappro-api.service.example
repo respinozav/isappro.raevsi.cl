@@ -1,0 +1,17 @@
+[Unit]
+Description=ISAPPRO Contact Backend API
+After=network.target
+
+[Service]
+Type=simple
+User=www-data
+Group=www-data
+WorkingDirectory=/var/www/isappro.raevsi.cl/backend
+EnvironmentFile=/var/www/isappro.raevsi.cl/.env
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/var/www/isappro.raevsi.cl/backend/venv/bin/python /var/www/isappro.raevsi.cl/backend/app.py
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
