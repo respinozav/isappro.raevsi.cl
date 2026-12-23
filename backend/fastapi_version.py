@@ -1,5 +1,5 @@
 """
-Versión equivalente con FastAPI + Pydantic + PostgreSQL (para despliegue con uvicorn).
+Versión equivalente con FastAPI + Pydantic + PostgreSQL (esquema bdisappro).
 Instalación:
     pip install fastapi uvicorn pydantic[email] psycopg[binary]
 Ejecución:
@@ -51,7 +51,7 @@ DB_PASSWORD = os.environ.get("DATABASE_PASSWORD", "")
 if not re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", DB_SCHEMA):
     raise ValueError(f"Nombre de esquema PostgreSQL inválido: {DB_SCHEMA!r}")
 
-app = FastAPI(title="ISAPPRO Contact API", version="1.0.0")
+app = FastAPI(title="ISAPPRO Contact API", version="2.0.0")
 
 app.add_middleware(
     CORSMiddleware,
@@ -59,12 +59,6 @@ app.add_middleware(
     allow_methods=["GET", "POST", "DELETE"],
     allow_headers=["Content-Type"],
 )
-
-SLA_MAP = {
-    "normal": "Menos de 24 h hábiles",
-    "alta": "Menos de 4 h hábiles",
-    "critica": "Menos de 1 h",
-}
 
 
 def get_pg_connection(dict_rows: bool = False):
@@ -82,63 +76,42 @@ def get_pg_connection(dict_rows: bool = False):
     )
 
 
-class CommercialContactIn(BaseModel):
-    full_name: str = Field(..., min_length=2, max_length=120)
-    email: EmailStr
-    phone: str = Field(..., min_length=7, max_length=30)
-    company: str = Field(..., min_length=2, max_length=140)
-    service: Literal[
-        "Auditoría y Cumplimiento",
-        "Certificación y Aprobaciones",
-        "Consultoría Operativa",
-        "Integración Tecnológica",
-        "Alianza Estratégica",
-    ]
-    team_size: Literal["1–10", "11–50", "51–250", "250+"]
-    message: str = Field(..., min_length=10, max_length=2000)
-    privacy_accepted: Literal[True]
+class DirectContactIn(BaseModel):
+    client_name: str = Field(..., min_length=2, max_length=120)
+    client_rut: str = Field(..., min_length=8, max_length=20)
+    client_phone: str = Field(..., min_length=7, max_length=30)
+    client_email: EmailStr
 
 
-class SupportTicketIn(BaseModel):
-    full_name: str = Field(..., min_length=2, max_length=120)
-    email: EmailStr
-    client_code: str | None = Field(default=None, max_length=40)
-    category: Literal[
-        "Soporte técnico",
-        "Validación / Trámite",
-        "Facturación",
-        "Consulta general",
-    ]
-    priority: Literal["normal", "alta", "critica"]
-    subject: str = Field(..., min_length=4, max_length=160)
-    description: str = Field(..., min_length=15, max_length=2500)
-    contact_preference: Literal["email", "telefono"]
-    phone: str | None = Field(default=None, max_length=30)
+class FreeAgentContactIn(DirectContactIn):
+    agent_name: str = Field(..., min_length=2, max_length=120)
+    agent_phone: str = Field(..., min_length=7, max_length=30)
+    agent_email: EmailStr
 
 
-@app.post("/api/contact/commercial", status_code=201)
-def create_commercial_contact(body: CommercialContactIn):
-    reference = f"ISA-COM-{secrets.token_hex(3).upper()}"
+@app.post("/api/contact/agente-libre", status_code=201)
+def create_free_agent(body: FreeAgentContactIn):
+    reference = f"ISA-AGL-{secrets.token_hex(3).upper()}"
     now = datetime.now(timezone.utc).isoformat()
     with get_pg_connection() as conn:
         conn.execute(
             """
             INSERT INTO contact_submissions (
-                reference, form_type, full_name, email, phone, company,
-                service, team_size, sla_estimate, contact_preference,
-                subject, message, created_at
-            ) VALUES (%s, 'commercial', %s, %s, %s, %s, %s, %s, 'Menos de 4 h hábiles', 'email', %s, %s, %s)
+                reference, form_type,
+                agent_name, agent_phone, agent_email,
+                client_name, client_rut, client_phone, client_email,
+                created_at
+            ) VALUES (%s, 'agente_libre', %s, %s, %s, %s, %s, %s, %s, %s)
             """,
             (
                 reference,
-                body.full_name.strip(),
-                body.email.lower(),
-                body.phone.strip(),
-                body.company.strip(),
-                body.service,
-                body.team_size,
-                f"Cotización: {body.service} — {body.company.strip()}",
-                body.message.strip(),
+                body.agent_name.strip(),
+                body.agent_phone.strip(),
+                body.agent_email.lower(),
+                body.client_name.strip(),
+                body.client_rut.strip().upper(),
+                body.client_phone.strip(),
+                body.client_email.lower(),
                 now,
             ),
         )
@@ -146,51 +119,54 @@ def create_commercial_contact(body: CommercialContactIn):
     return {"ok": True, "reference": reference, "created_at": now}
 
 
-@app.post("/api/contact/support", status_code=201)
-def create_support_ticket(body: SupportTicketIn):
-    if body.contact_preference == "telefono" and not (body.phone and len(body.phone.strip()) >= 7):
-        raise HTTPException(status_code=422, detail="Teléfono requerido para devolución de llamada.")
-    reference = f"ISA-SUP-{secrets.token_hex(3).upper()}"
+@app.post("/api/contact/contacto-directo", status_code=201)
+def create_direct_contact(body: DirectContactIn):
+    reference = f"ISA-DIR-{secrets.token_hex(3).upper()}"
     now = datetime.now(timezone.utc).isoformat()
-    sla = SLA_MAP[body.priority]
     with get_pg_connection() as conn:
         conn.execute(
             """
             INSERT INTO contact_submissions (
-                reference, form_type, full_name, email, phone, client_code,
-                category, priority, sla_estimate, contact_preference,
-                subject, message, created_at
-            ) VALUES (%s, 'support', %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                reference, form_type,
+                client_name, client_rut, client_phone, client_email,
+                created_at
+            ) VALUES (%s, 'contacto_directo', %s, %s, %s, %s, %s)
             """,
             (
                 reference,
-                body.full_name.strip(),
-                body.email.lower(),
-                body.phone.strip() if body.phone else None,
-                body.client_code.strip().upper() if body.client_code else None,
-                body.category,
-                body.priority,
-                sla,
-                body.contact_preference,
-                body.subject.strip(),
-                body.description.strip(),
+                body.client_name.strip(),
+                body.client_rut.strip().upper(),
+                body.client_phone.strip(),
+                body.client_email.lower(),
                 now,
             ),
         )
         conn.commit()
-    return {"ok": True, "reference": reference, "sla_estimate": sla, "created_at": now}
+    return {"ok": True, "reference": reference, "created_at": now}
 
 
 @app.get("/api/submissions")
-def get_submissions(type: Literal["all", "commercial", "support"] = Query(default="all")):
+def get_submissions(type: Literal["all", "agente_libre", "contacto_directo"] = Query(default="all")):
     with get_pg_connection(dict_rows=True) as conn:
         if type == "all":
             rows = conn.execute(
-                "SELECT * FROM contact_submissions ORDER BY created_at DESC LIMIT 50"
+                """
+                SELECT reference, form_type, agent_name, agent_phone, agent_email,
+                       client_name, client_rut, client_phone, client_email, created_at
+                FROM contact_submissions
+                WHERE form_type IN ('agente_libre', 'contacto_directo')
+                ORDER BY created_at DESC LIMIT 50
+                """
             ).fetchall()
         else:
             rows = conn.execute(
-                "SELECT * FROM contact_submissions WHERE form_type = %s ORDER BY created_at DESC LIMIT 50",
+                """
+                SELECT reference, form_type, agent_name, agent_phone, agent_email,
+                       client_name, client_rut, client_phone, client_email, created_at
+                FROM contact_submissions
+                WHERE form_type = %s
+                ORDER BY created_at DESC LIMIT 50
+                """,
                 (type,),
             ).fetchall()
     return {"items": [dict(r) for r in rows]}

@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """
 ISAPPRO Contact Forms Backend (Python 3.11+ + PostgreSQL)
-Ejecución independiente:
-    python backend/app.py
+Formularios soportados:
+    1. Agente Libre (/api/contact/agente-libre)
+    2. Contacto Directo (/api/contact/contacto-directo)
 Por defecto escucha en 127.0.0.1:8001 (configurable mediante PY_HOST y PY_PORT).
 """
 
@@ -67,41 +68,14 @@ if not DB_HOST or not DB_USER or not DB_PASSWORD:
 if not re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", DB_SCHEMA):
     raise ValueError(f"Nombre de esquema PostgreSQL inválido: {DB_SCHEMA!r}")
 
-SQL_PH = "%s"
-
 MAX_BODY_BYTES = 32 * 1024  # 32 KB
 RATE_LIMIT_WINDOW_SEC = 60
 RATE_LIMIT_MAX_POSTS = 30
 
 EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$")
 PHONE_RE = re.compile(r"^[0-9+\-\s().]{7,30}$")
-CLIENT_CODE_RE = re.compile(r"^[A-Za-z0-9\-_]{0,40}$")
-REFERENCE_RE = re.compile(r"^ISA-(COM|SUP)-[A-F0-9]{6}$")
-
-COMMERCIAL_SERVICES = {
-    "Auditoría y Cumplimiento",
-    "Certificación y Aprobaciones",
-    "Consultoría Operativa",
-    "Integración Tecnológica",
-    "Alianza Estratégica",
-}
-
-TEAM_SIZES = {"1–10", "11–50", "51–250", "250+"}
-
-SUPPORT_CATEGORIES = {
-    "Soporte técnico",
-    "Validación / Trámite",
-    "Facturación",
-    "Consulta general",
-}
-
-SUPPORT_PRIORITIES = {
-    "normal": "Menos de 24 h hábiles",
-    "alta": "Menos de 4 h hábiles",
-    "critica": "Menos de 1 h",
-}
-
-CONTACT_PREFERENCES = {"email", "telefono"}
+REFERENCE_RE = re.compile(r"^ISA-(AGL|DIR)-[A-F0-9]{6}$")
+VALID_FORM_TYPES = ("agente_libre", "contacto_directo")
 
 _db_lock = threading.Lock()
 _rate_lock = threading.Lock()
@@ -138,6 +112,7 @@ def get_db_conn(dict_rows: bool = False, with_search_path: bool = True) -> Itera
 
 
 def init_db() -> None:
+    """Crea el esquema y tabla contact_submissions, migrando columnas heredadas si existen."""
     with get_db_conn(with_search_path=False) as conn:
         conn.execute(f'CREATE SCHEMA IF NOT EXISTS "{DB_SCHEMA}"')
         conn.execute(f'SET search_path TO "{DB_SCHEMA}"')
@@ -146,24 +121,50 @@ def init_db() -> None:
             CREATE TABLE IF NOT EXISTS contact_submissions (
                 id BIGSERIAL PRIMARY KEY,
                 reference TEXT NOT NULL UNIQUE,
-                form_type TEXT NOT NULL CHECK (form_type IN ('commercial', 'support')),
-                full_name TEXT NOT NULL,
-                email TEXT NOT NULL,
-                phone TEXT,
-                company TEXT,
-                service TEXT,
-                team_size TEXT,
-                client_code TEXT,
-                category TEXT,
-                priority TEXT,
-                sla_estimate TEXT,
-                contact_preference TEXT,
-                subject TEXT NOT NULL,
-                message TEXT NOT NULL,
+                form_type TEXT NOT NULL,
+                agent_name TEXT,
+                agent_phone TEXT,
+                agent_email TEXT,
+                client_name TEXT,
+                client_rut TEXT,
+                client_phone TEXT,
+                client_email TEXT,
                 created_at TEXT NOT NULL
             )
             """
         )
+        # Migración idempotente si la tabla existía con columnas anteriores
+        conn.execute(
+            "ALTER TABLE contact_submissions DROP CONSTRAINT IF EXISTS contact_submissions_form_type_check"
+        )
+        for col in (
+            "agent_name",
+            "agent_phone",
+            "agent_email",
+            "client_name",
+            "client_rut",
+            "client_phone",
+            "client_email",
+        ):
+            conn.execute(f"ALTER TABLE contact_submissions ADD COLUMN IF NOT EXISTS {col} TEXT")
+
+        for legacy_col in ("full_name", "email", "subject", "message"):
+            conn.execute(
+                f"""
+                DO $$
+                BEGIN
+                    IF EXISTS (
+                        SELECT 1 FROM information_schema.columns
+                        WHERE table_schema = '{DB_SCHEMA}'
+                          AND table_name = 'contact_submissions'
+                          AND column_name = '{legacy_col}'
+                    ) THEN
+                        ALTER TABLE contact_submissions ALTER COLUMN {legacy_col} DROP NOT NULL;
+                    END IF;
+                END $$;
+                """
+            )
+
         conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_submissions_created_at ON contact_submissions (created_at DESC)"
         )
@@ -173,6 +174,32 @@ def clean_text(value: Any, max_len: int) -> str:
     if not isinstance(value, str):
         return ""
     return value.strip()[:max_len]
+
+
+def normalize_and_validate_rut(raw_rut: Any) -> str | None:
+    """Valida dígito verificador chileno (módulo 11) y formatea como XX.XXX.XXX-Y."""
+    if not isinstance(raw_rut, str):
+        return None
+    cleaned = re.sub(r"[^0-9kK]", "", raw_rut).upper()
+    if len(cleaned) < 8 or len(cleaned) > 9:
+        return None
+
+    body, dv = cleaned[:-1], cleaned[-1]
+    if not body.isdigit() or int(body) < 1_000_000:
+        return None
+
+    total = 0
+    factor = 2
+    for ch in reversed(body):
+        total += int(ch) * factor
+        factor = 2 if factor == 7 else factor + 1
+    rem = 11 - (total % 11)
+    expected = "0" if rem == 11 else ("K" if rem == 10 else str(rem))
+    if dv != expected:
+        return None
+
+    formatted_body = f"{int(body):,}".replace(",", ".")
+    return f"{formatted_body}-{dv}"
 
 
 def is_rate_limited(client_ip: str) -> bool:
@@ -191,124 +218,82 @@ def generate_reference(prefix: str) -> str:
     return f"ISA-{prefix}-{secrets.token_hex(3).upper()}"
 
 
-def validate_commercial_payload(payload: dict[str, Any]) -> tuple[dict[str, Any] | None, dict[str, str]]:
+def _validate_client_fields(payload: dict[str, Any]) -> tuple[dict[str, str], dict[str, str]]:
+    """Valida los 4 campos compartidos del cliente (Nombre, RUT, Teléfono, Correo)."""
     errors: dict[str, str] = {}
+    client_name = clean_text(payload.get("client_name"), 120)
+    client_rut_raw = clean_text(payload.get("client_rut"), 20)
+    client_phone = clean_text(payload.get("client_phone"), 30)
+    client_email = clean_text(payload.get("client_email"), 160).lower()
 
-    # Honeypot anti-spam
-    if clean_text(payload.get("website"), 100):
-        errors["form"] = "Solicitud rechazada."
-        return None, errors
+    if len(client_name) < 2:
+        errors["client_name"] = "Ingresa el nombre completo del cliente (mínimo 2 caracteres)."
 
-    full_name = clean_text(payload.get("full_name"), 120)
-    email = clean_text(payload.get("email"), 160).lower()
-    phone = clean_text(payload.get("phone"), 30)
-    company = clean_text(payload.get("company"), 140)
-    service = clean_text(payload.get("service"), 80)
-    team_size = clean_text(payload.get("team_size"), 20)
-    message = clean_text(payload.get("message"), 2000)
-    privacy_accepted = payload.get("privacy_accepted") is True
+    formatted_rut = normalize_and_validate_rut(client_rut_raw)
+    if formatted_rut is None:
+        errors["client_rut"] = "Ingresa un RUT chileno válido (ej. 12.345.678-9)."
 
-    if len(full_name) < 2:
-        errors["full_name"] = "Ingresa tu nombre completo (mínimo 2 caracteres)."
-    if not EMAIL_RE.match(email):
-        errors["email"] = "Ingresa un correo corporativo válido."
-    if not PHONE_RE.match(phone):
-        errors["phone"] = "Ingresa un número de teléfono válido."
-    if len(company) < 2:
-        errors["company"] = "Indica el nombre de tu empresa u organización."
-    if service not in COMMERCIAL_SERVICES:
-        errors["service"] = "Selecciona un servicio válido de ISAPPRO."
-    if team_size not in TEAM_SIZES:
-        errors["team_size"] = "Selecciona el tamaño de tu equipo."
-    if len(message) < 10:
-        errors["message"] = "Describe brevemente tu proyecto o necesidad (mínimo 10 caracteres)."
-    if not privacy_accepted:
-        errors["privacy_accepted"] = "Debes aceptar el aviso de privacidad para continuar."
+    if not PHONE_RE.match(client_phone):
+        errors["client_phone"] = "Ingresa un teléfono válido del cliente."
 
-    if errors:
-        return None, errors
+    if not EMAIL_RE.match(client_email):
+        errors["client_email"] = "Ingresa un correo válido del cliente."
 
     return (
         {
-            "reference": generate_reference("COM"),
-            "form_type": "commercial",
-            "full_name": full_name,
-            "email": email,
-            "phone": phone,
-            "company": company,
-            "service": service,
-            "team_size": team_size,
-            "client_code": None,
-            "category": None,
-            "priority": None,
-            "sla_estimate": "Menos de 4 h hábiles",
-            "contact_preference": "email",
-            "subject": f"Cotización: {service} — {company}",
-            "message": message,
-            "created_at": datetime.now(timezone.utc).isoformat(),
+            "client_name": client_name,
+            "client_rut": formatted_rut or client_rut_raw,
+            "client_phone": client_phone,
+            "client_email": client_email,
         },
-        {},
+        errors,
     )
 
 
-def validate_support_payload(payload: dict[str, Any]) -> tuple[dict[str, Any] | None, dict[str, str]]:
-    errors: dict[str, str] = {}
-
+def validate_submission_payload(
+    form_type: str, payload: dict[str, Any]
+) -> tuple[dict[str, Any] | None, dict[str, str]]:
+    """Valida el payload para 'agente_libre' o 'contacto_directo'."""
     if clean_text(payload.get("website"), 100):
-        errors["form"] = "Solicitud rechazada."
-        return None, errors
+        return None, {"form": "Solicitud rechazada."}
 
-    full_name = clean_text(payload.get("full_name"), 120)
-    email = clean_text(payload.get("email"), 160).lower()
-    client_code = clean_text(payload.get("client_code"), 40).upper()
-    category = clean_text(payload.get("category"), 60)
-    priority = clean_text(payload.get("priority"), 20).lower()
-    subject = clean_text(payload.get("subject"), 160)
-    description = clean_text(payload.get("description"), 2500)
-    contact_preference = clean_text(payload.get("contact_preference"), 20).lower()
-    phone = clean_text(payload.get("phone"), 30)
+    client_data, errors = _validate_client_fields(payload)
 
-    if len(full_name) < 2:
-        errors["full_name"] = "Ingresa tu nombre y apellido."
-    if not EMAIL_RE.match(email):
-        errors["email"] = "Ingresa un correo electrónico válido."
-    if client_code and not CLIENT_CODE_RE.match(client_code):
-        errors["client_code"] = "El código solo acepta letras, números y guiones."
-    if category not in SUPPORT_CATEGORIES:
-        errors["category"] = "Selecciona un tipo de solicitud válido."
-    if priority not in SUPPORT_PRIORITIES:
-        errors["priority"] = "Selecciona un nivel de prioridad válido."
-    if len(subject) < 4:
-        errors["subject"] = "Escribe un asunto claro (mínimo 4 caracteres)."
-    if len(description) < 15:
-        errors["description"] = "Detalla tu consulta o incidencia (mínimo 15 caracteres)."
-    if contact_preference not in CONTACT_PREFERENCES:
-        errors["contact_preference"] = "Selecciona un canal de respuesta válido."
-    if contact_preference == "telefono" and not PHONE_RE.match(phone):
-        errors["phone"] = "Para devolución por llamada, ingresa un teléfono válido."
-    elif phone and not PHONE_RE.match(phone):
-        errors["phone"] = "Formato de teléfono inválido."
+    agent_name: str | None = None
+    agent_phone: str | None = None
+    agent_email: str | None = None
+
+    if form_type == "agente_libre":
+        a_name = clean_text(payload.get("agent_name"), 120)
+        a_phone = clean_text(payload.get("agent_phone"), 30)
+        a_email = clean_text(payload.get("agent_email"), 160).lower()
+
+        if len(a_name) < 2:
+            errors["agent_name"] = "Ingresa el nombre del agente libre (mínimo 2 caracteres)."
+        if not PHONE_RE.match(a_phone):
+            errors["agent_phone"] = "Ingresa un teléfono válido del agente libre."
+        if not EMAIL_RE.match(a_email):
+            errors["agent_email"] = "Ingresa un correo válido del agente libre."
+
+        agent_name = a_name
+        agent_phone = a_phone
+        agent_email = a_email
 
     if errors:
         return None, errors
 
+    prefix = "AGL" if form_type == "agente_libre" else "DIR"
     return (
         {
-            "reference": generate_reference("SUP"),
-            "form_type": "support",
-            "full_name": full_name,
-            "email": email,
-            "phone": phone or None,
-            "company": None,
-            "service": None,
-            "team_size": None,
-            "client_code": client_code or None,
-            "category": category,
-            "priority": priority,
-            "sla_estimate": SUPPORT_PRIORITIES[priority],
-            "contact_preference": contact_preference,
-            "subject": subject,
-            "message": description,
+            "reference": generate_reference(prefix),
+            "form_type": form_type,
+            "agent_name": agent_name,
+            "agent_phone": agent_phone,
+            "agent_email": agent_email,
+            "client_name": client_data["client_name"],
+            "client_rut": client_data["client_rut"],
+            "client_phone": client_data["client_phone"],
+            "client_email": client_data["client_email"],
             "created_at": datetime.now(timezone.utc).isoformat(),
         },
         {},
@@ -316,33 +301,27 @@ def validate_support_payload(payload: dict[str, Any]) -> tuple[dict[str, Any] | 
 
 
 def insert_submission(record: dict[str, Any]) -> dict[str, Any]:
-    placeholders = ", ".join([SQL_PH] * 16)
     with _db_lock:
         with get_db_conn() as conn:
             conn.execute(
-                f"""
+                """
                 INSERT INTO contact_submissions (
-                    reference, form_type, full_name, email, phone, company,
-                    service, team_size, client_code, category, priority,
-                    sla_estimate, contact_preference, subject, message, created_at
-                ) VALUES ({placeholders})
+                    reference, form_type,
+                    agent_name, agent_phone, agent_email,
+                    client_name, client_rut, client_phone, client_email,
+                    created_at
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 """,
                 (
                     record["reference"],
                     record["form_type"],
-                    record["full_name"],
-                    record["email"],
-                    record["phone"],
-                    record["company"],
-                    record["service"],
-                    record["team_size"],
-                    record["client_code"],
-                    record["category"],
-                    record["priority"],
-                    record["sla_estimate"],
-                    record["contact_preference"],
-                    record["subject"],
-                    record["message"],
+                    record["agent_name"],
+                    record["agent_phone"],
+                    record["agent_email"],
+                    record["client_name"],
+                    record["client_rut"],
+                    record["client_phone"],
+                    record["client_email"],
                     record["created_at"],
                 ),
             )
@@ -353,20 +332,26 @@ def list_submissions(form_type: str | None = None) -> dict[str, Any]:
     with _db_lock:
         with get_db_conn(dict_rows=True) as conn:
             counts_rows = conn.execute(
-                "SELECT form_type, COUNT(*) AS cnt FROM contact_submissions GROUP BY form_type"
+                """
+                SELECT form_type, COUNT(*) AS cnt
+                FROM contact_submissions
+                WHERE form_type IN ('agente_libre', 'contacto_directo')
+                GROUP BY form_type
+                """
             ).fetchall()
-            counts = {"commercial": 0, "support": 0}
+            counts = {"agente_libre": 0, "contacto_directo": 0}
             for row in counts_rows:
                 counts[row["form_type"]] = int(row["cnt"])
 
-            if form_type in ("commercial", "support"):
+            if form_type in VALID_FORM_TYPES:
                 rows = conn.execute(
-                    f"""
-                    SELECT reference, form_type, full_name, email, phone, company,
-                           service, team_size, client_code, category, priority,
-                           sla_estimate, contact_preference, subject, message, created_at
+                    """
+                    SELECT reference, form_type,
+                           agent_name, agent_phone, agent_email,
+                           client_name, client_rut, client_phone, client_email,
+                           created_at
                     FROM contact_submissions
-                    WHERE form_type = {SQL_PH}
+                    WHERE form_type = %s
                     ORDER BY created_at DESC
                     LIMIT 50
                     """,
@@ -375,10 +360,12 @@ def list_submissions(form_type: str | None = None) -> dict[str, Any]:
             else:
                 rows = conn.execute(
                     """
-                    SELECT reference, form_type, full_name, email, phone, company,
-                           service, team_size, client_code, category, priority,
-                           sla_estimate, contact_preference, subject, message, created_at
+                    SELECT reference, form_type,
+                           agent_name, agent_phone, agent_email,
+                           client_name, client_rut, client_phone, client_email,
+                           created_at
                     FROM contact_submissions
+                    WHERE form_type IN ('agente_libre', 'contacto_directo')
                     ORDER BY created_at DESC
                     LIMIT 50
                     """
@@ -388,9 +375,9 @@ def list_submissions(form_type: str | None = None) -> dict[str, Any]:
     return {
         "items": items,
         "counts": {
-            "total": counts["commercial"] + counts["support"],
-            "commercial": counts["commercial"],
-            "support": counts["support"],
+            "total": counts["agente_libre"] + counts["contacto_directo"],
+            "agente_libre": counts["agente_libre"],
+            "contacto_directo": counts["contacto_directo"],
         },
     }
 
@@ -399,7 +386,7 @@ def delete_submission(reference: str) -> bool:
     with _db_lock:
         with get_db_conn() as conn:
             cursor = conn.execute(
-                f"DELETE FROM contact_submissions WHERE reference = {SQL_PH}",
+                "DELETE FROM contact_submissions WHERE reference = %s",
                 (reference,),
             )
             return cursor.rowcount > 0
@@ -409,7 +396,6 @@ class ISAPPROHandler(BaseHTTPRequestHandler):
     server_version = "ISAPPRO-Python/1.0"
 
     def log_message(self, format: str, *args: Any) -> None:
-        # Compact server logging
         print(f"[python-api] {self.address_string()} - {format % args}", flush=True)
 
     def _send_json(self, status: int, data: dict[str, Any]) -> None:
@@ -469,10 +455,10 @@ class ISAPPROHandler(BaseHTTPRequestHandler):
         if path == "/api/submissions":
             query = parse_qs(parsed.query)
             req_type = query.get("type", ["all"])[0]
-            if req_type not in ("all", "commercial", "support"):
+            if req_type not in ("all", *VALID_FORM_TYPES):
                 self._send_json(
                     HTTPStatus.BAD_REQUEST,
-                    {"error": "Parámetro 'type' inválido. Usa all, commercial o support."},
+                    {"error": "Parámetro 'type' inválido. Usa all, agente_libre o contacto_directo."},
                 )
                 return
             data = list_submissions(None if req_type == "all" else req_type)
@@ -495,9 +481,12 @@ class ISAPPROHandler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         parsed = urlparse(self.path)
-        path = parsed.path
-
-        if path not in ("/api/contact/commercial", "/api/contact/support"):
+        route_map = {
+            "/api/contact/agente-libre": "agente_libre",
+            "/api/contact/contacto-directo": "contacto_directo",
+        }
+        form_type = route_map.get(parsed.path)
+        if not form_type:
             self._send_json(HTTPStatus.NOT_FOUND, {"error": "Endpoint no encontrado."})
             return
 
@@ -513,11 +502,7 @@ class ISAPPROHandler(BaseHTTPRequestHandler):
             self._send_json(status, {"error": err or "Solicitud inválida."})
             return
 
-        if path == "/api/contact/commercial":
-            record, field_errors = validate_commercial_payload(payload)
-        else:
-            record, field_errors = validate_support_payload(payload)
-
+        record, field_errors = validate_submission_payload(form_type, payload)
         if field_errors or record is None:
             self._send_json(
                 HTTPStatus.UNPROCESSABLE_ENTITY,
@@ -533,7 +518,7 @@ class ISAPPROHandler(BaseHTTPRequestHandler):
             HTTPStatus.CREATED,
             {
                 "ok": True,
-                "message": "Solicitud registrada correctamente por el backend de Python.",
+                "message": "Registro guardado correctamente en PostgreSQL.",
                 "submission": saved,
             },
         )
