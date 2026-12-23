@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
-ISAPPRO Contact Forms Backend (Python 3.11+ Standard Library + SQLite)
+ISAPPRO Contact Forms Backend (Python 3.11+ + PostgreSQL)
 Ejecución independiente:
-    python3 backend/app.py
+    python backend/app.py
 Por defecto escucha en 127.0.0.1:8001 (configurable mediante PY_HOST y PY_PORT).
 """
 
@@ -13,7 +13,6 @@ import os
 import platform
 import re
 import secrets
-import sqlite3
 import threading
 import time
 from collections import defaultdict, deque
@@ -26,9 +25,10 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
+import psycopg
+from psycopg.rows import dict_row
+
 BASE_DIR = Path(__file__).resolve().parent
-DATA_DIR = BASE_DIR / "data"
-DB_PATH = DATA_DIR / "isappro_contacts.db"
 
 
 def _load_dotenv_if_present() -> None:
@@ -57,16 +57,17 @@ DB_NAME = os.environ.get("DATABASE_NAME", "postgres").strip() or "postgres"
 DB_SCHEMA = os.environ.get("DATABASE_SCHEMA", "bdisappro").strip().strip("\"'") or "bdisappro"
 DB_USER = os.environ.get("DATABASE_USER", "").strip()
 DB_PASSWORD = os.environ.get("DATABASE_PASSWORD", "")
-USE_POSTGRES = bool(DB_HOST)
 
-if USE_POSTGRES:
-    import psycopg
-    from psycopg.rows import dict_row
+if not DB_HOST or not DB_USER or not DB_PASSWORD:
+    raise RuntimeError(
+        "Falta configuración de PostgreSQL (DATABASE_HOST, DATABASE_USER, DATABASE_PASSWORD). "
+        "En local configúralas en .env; en producción mediante Secrets/Variables."
+    )
 
-    if not re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", DB_SCHEMA):
-        raise ValueError(f"Nombre de esquema PostgreSQL inválido: {DB_SCHEMA!r}")
+if not re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", DB_SCHEMA):
+    raise ValueError(f"Nombre de esquema PostgreSQL inválido: {DB_SCHEMA!r}")
 
-SQL_PH = "%s" if USE_POSTGRES else "?"
+SQL_PH = "%s"
 
 MAX_BODY_BYTES = 32 * 1024  # 32 KB
 RATE_LIMIT_WINDOW_SEC = 60
@@ -108,29 +109,23 @@ _rate_buckets: dict[str, deque[float]] = defaultdict(deque)
 
 
 @contextmanager
-def get_db_conn(dict_rows: bool = False, with_search_path: bool = True) -> Iterator[Any]:
-    """Abre una conexión a PostgreSQL o SQLite con commit/rollback automático."""
-    if USE_POSTGRES:
-        sslmode = "prefer" if DB_HOST in ("localhost", "127.0.0.1", "::1") else "require"
-        kwargs: dict[str, Any] = {
-            "host": DB_HOST,
-            "port": DB_PORT,
-            "dbname": DB_NAME,
-            "user": DB_USER,
-            "password": DB_PASSWORD,
-            "sslmode": sslmode,
-            "connect_timeout": 10,
-        }
-        if with_search_path:
-            kwargs["options"] = f'-c search_path="{DB_SCHEMA}"'
-        if dict_rows:
-            kwargs["row_factory"] = dict_row
-        conn = psycopg.connect(**kwargs)
-    else:
-        DATA_DIR.mkdir(parents=True, exist_ok=True)
-        conn = sqlite3.connect(DB_PATH)
-        if dict_rows:
-            conn.row_factory = sqlite3.Row
+def get_db_conn(dict_rows: bool = False, with_search_path: bool = True) -> Iterator[psycopg.Connection[Any]]:
+    """Abre una conexión a PostgreSQL con commit/rollback automático."""
+    sslmode = "prefer" if DB_HOST in ("localhost", "127.0.0.1", "::1") else "require"
+    kwargs: dict[str, Any] = {
+        "host": DB_HOST,
+        "port": DB_PORT,
+        "dbname": DB_NAME,
+        "user": DB_USER,
+        "password": DB_PASSWORD,
+        "sslmode": sslmode,
+        "connect_timeout": 10,
+    }
+    if with_search_path:
+        kwargs["options"] = f'-c search_path="{DB_SCHEMA}"'
+    if dict_rows:
+        kwargs["row_factory"] = dict_row
+    conn = psycopg.connect(**kwargs)
 
     try:
         yield conn
@@ -143,43 +138,13 @@ def get_db_conn(dict_rows: bool = False, with_search_path: bool = True) -> Itera
 
 
 def init_db() -> None:
-    if USE_POSTGRES:
-        with get_db_conn(with_search_path=False) as conn:
-            conn.execute(f'CREATE SCHEMA IF NOT EXISTS "{DB_SCHEMA}"')
-            conn.execute(f'SET search_path TO "{DB_SCHEMA}"')
-            conn.execute(
-                """
-                CREATE TABLE IF NOT EXISTS contact_submissions (
-                    id BIGSERIAL PRIMARY KEY,
-                    reference TEXT NOT NULL UNIQUE,
-                    form_type TEXT NOT NULL CHECK (form_type IN ('commercial', 'support')),
-                    full_name TEXT NOT NULL,
-                    email TEXT NOT NULL,
-                    phone TEXT,
-                    company TEXT,
-                    service TEXT,
-                    team_size TEXT,
-                    client_code TEXT,
-                    category TEXT,
-                    priority TEXT,
-                    sla_estimate TEXT,
-                    contact_preference TEXT,
-                    subject TEXT NOT NULL,
-                    message TEXT NOT NULL,
-                    created_at TEXT NOT NULL
-                )
-                """
-            )
-            conn.execute(
-                "CREATE INDEX IF NOT EXISTS idx_submissions_created_at ON contact_submissions (created_at DESC)"
-            )
-        return
-
-    with get_db_conn() as conn:
+    with get_db_conn(with_search_path=False) as conn:
+        conn.execute(f'CREATE SCHEMA IF NOT EXISTS "{DB_SCHEMA}"')
+        conn.execute(f'SET search_path TO "{DB_SCHEMA}"')
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS contact_submissions (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                id BIGSERIAL PRIMARY KEY,
                 reference TEXT NOT NULL UNIQUE,
                 form_type TEXT NOT NULL CHECK (form_type IN ('commercial', 'support')),
                 full_name TEXT NOT NULL,
@@ -495,8 +460,8 @@ class ISAPPROHandler(BaseHTTPRequestHandler):
                     "status": "ok",
                     "service": "ISAPPRO Contact Backend",
                     "runtime": f"Python {platform.python_version()}",
-                    "database": "PostgreSQL" if USE_POSTGRES else "SQLite3",
-                    **({"schema": DB_SCHEMA} if USE_POSTGRES else {}),
+                    "database": "PostgreSQL",
+                    "schema": DB_SCHEMA,
                 },
             )
             return

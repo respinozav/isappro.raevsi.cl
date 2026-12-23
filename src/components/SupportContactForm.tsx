@@ -537,7 +537,7 @@ export function SupportContactForm({onSubmitted}: SupportContactFormProps) {
                 <p className="text-xs text-slate-300">
                   Categoría activa:{' '}
                   <strong className="font-semibold text-white">{form.category}</strong> · Se genera
-                  folio automático en SQLite.
+                  folio automático en PostgreSQL.
                 </p>
                 <button
                   type="submit"

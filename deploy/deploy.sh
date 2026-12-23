@@ -2,7 +2,7 @@
 
 ##############################################################################
 # DEPLOY ISAPPRO (isappro.raevsi.cl)
-# Stack: React (Vite en raíz) + Backend Python (PostgreSQL / SQLite fallback)
+# Stack: React (Vite en raíz) + Backend Python (PostgreSQL esquema bdisappro)
 # Seguro para servidores Nginx multi-app: no toca configuraciones ni puertos
 # de otras aplicaciones existentes.
 ##############################################################################
@@ -166,7 +166,7 @@ chmod +x "$ACTIVE_VENV/bin/"* 2>/dev/null || true
 sudo chown -R www-data:www-data "$BACKEND_DIR"
 
 echo "Validando inicialización de base de datos..."
-sudo -u www-data "$ACTIVE_VENV/bin/python" -c "import sys; sys.path.insert(0, '$BACKEND_DIR'); import app; app.init_db(); print('DB_INIT_OK:', 'PostgreSQL' if app.USE_POSTGRES else 'SQLite3', 'schema=' + app.DB_SCHEMA)"
+sudo -u www-data "$ACTIVE_VENV/bin/python" -c "import sys; sys.path.insert(0, '$BACKEND_DIR'); import app; app.init_db(); print('DB_INIT_OK: PostgreSQL schema=' + app.DB_SCHEMA)"
 
 ############################################
 # 5. SERVICIO SYSTEMD (AISLADO)

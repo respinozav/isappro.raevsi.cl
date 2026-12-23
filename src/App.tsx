@@ -89,7 +89,7 @@ export default function App() {
                 <span aria-hidden="true">·</span>
                 <span>Frontend en React</span>
                 <span aria-hidden="true">·</span>
-                <span>API REST en Python y SQLite</span>
+                <span>API REST en Python y PostgreSQL</span>
               </div>
 
               <h1 className="mt-4 text-[clamp(2.25rem,4vw,3.5rem)] leading-[1.08] font-extrabold tracking-tight text-[#102845] [text-wrap:balance]">
@@ -99,7 +99,7 @@ export default function App() {
               <p className="mt-5 text-base sm:text-lg leading-relaxed text-slate-600 max-w-2xl">
                 Cada formulario responde a un estilo visual distinto basado en la identidad azul
                 marino, verde esmeralda y ámbar de ISAPPRO, conectado en tiempo real a un servidor
-                Python con validación en backend y almacenamiento en SQLite.
+                Python con validación en backend y almacenamiento en PostgreSQL.
               </p>
 
               <div className="mt-8 flex flex-wrap items-center gap-4">

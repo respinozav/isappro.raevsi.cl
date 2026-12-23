@@ -69,7 +69,7 @@ export function SubmissionsLedger({refreshSignal}: SubmissionsLedgerProps) {
     <section id="registros" className="scroll-mt-24">
       <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <p className="text-sm font-medium text-[#0AA35F]">03. Persistencia en Python + SQLite</p>
+          <p className="text-sm font-medium text-[#0AA35F]">03. Persistencia en Python + PostgreSQL</p>
           <h2 className="mt-1 text-2xl sm:text-3xl font-bold tracking-tight text-[#102845] [text-wrap:balance]">
             Registros guardados en vivo
           </h2>
@@ -129,7 +129,7 @@ export function SubmissionsLedger({refreshSignal}: SubmissionsLedgerProps) {
           </div>
         ) : loading && items.length === 0 ? (
           <div className="p-10 text-center text-sm text-slate-500">
-            Consultando base de datos SQLite en Python...
+            Consultando base de datos PostgreSQL en Python...
           </div>
         ) : items.length === 0 ? (
           <div className="p-12 text-center">

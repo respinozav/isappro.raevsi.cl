@@ -1,38 +1,85 @@
 """
-Versión equivalente con FastAPI + Pydantic (para despliegue con uvicorn).
+Versión equivalente con FastAPI + Pydantic + PostgreSQL (para despliegue con uvicorn).
 Instalación:
-    pip install fastapi uvicorn pydantic[email]
+    pip install fastapi uvicorn pydantic[email] psycopg[binary]
 Ejecución:
     uvicorn backend.fastapi_version:app --host 0.0.0.0 --port 8001 --reload
 """
 
 from datetime import datetime, timezone
-from typing import Literal
-import secrets
-import sqlite3
+import os
 from pathlib import Path
+import re
+import secrets
+from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
+import psycopg
+from psycopg.rows import dict_row
 from pydantic import BaseModel, EmailStr, Field
+
+BASE_DIR = Path(__file__).resolve().parent
+
+
+def _load_dotenv() -> None:
+    for env_path in (BASE_DIR.parent / ".env", BASE_DIR / ".env"):
+        if not env_path.is_file():
+            continue
+        for raw_line in env_path.read_text(encoding="utf-8", errors="ignore").splitlines():
+            line = raw_line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, val = line.split("=", 1)
+            key = key.strip()
+            val = val.strip()
+            if len(val) >= 2 and val[0] == val[-1] and val[0] in ('"', "'"):
+                val = val[1:-1]
+            if key and key not in os.environ:
+                os.environ[key] = val
+
+
+_load_dotenv()
+
+DB_HOST = os.environ.get("DATABASE_HOST", "localhost").strip()
+DB_PORT = int(os.environ.get("DATABASE_PORT", "5432") or "5432")
+DB_NAME = os.environ.get("DATABASE_NAME", "postgres").strip() or "postgres"
+DB_SCHEMA = os.environ.get("DATABASE_SCHEMA", "bdisappro").strip().strip("\"'") or "bdisappro"
+DB_USER = os.environ.get("DATABASE_USER", "postgres").strip()
+DB_PASSWORD = os.environ.get("DATABASE_PASSWORD", "")
+
+if not re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", DB_SCHEMA):
+    raise ValueError(f"Nombre de esquema PostgreSQL inválido: {DB_SCHEMA!r}")
 
 app = FastAPI(title="ISAPPRO Contact API", version="1.0.0")
 
-# Configura los orígenes permitidos de tu frontend React en producción
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000", "http://localhost:5173"],
+    allow_origins=["http://localhost:3000", "http://localhost:5173", "https://isappro.raevsi.cl"],
     allow_methods=["GET", "POST", "DELETE"],
     allow_headers=["Content-Type"],
 )
-
-DB_PATH = Path(__file__).resolve().parent / "data" / "isappro_contacts.db"
 
 SLA_MAP = {
     "normal": "Menos de 24 h hábiles",
     "alta": "Menos de 4 h hábiles",
     "critica": "Menos de 1 h",
 }
+
+
+def get_pg_connection(dict_rows: bool = False):
+    sslmode = "prefer" if DB_HOST in ("localhost", "127.0.0.1", "::1") else "require"
+    return psycopg.connect(
+        host=DB_HOST,
+        port=DB_PORT,
+        dbname=DB_NAME,
+        user=DB_USER,
+        password=DB_PASSWORD,
+        sslmode=sslmode,
+        options=f'-c search_path="{DB_SCHEMA}"',
+        row_factory=dict_row if dict_rows else None,
+        connect_timeout=10,
+    )
 
 
 class CommercialContactIn(BaseModel):
@@ -73,15 +120,14 @@ class SupportTicketIn(BaseModel):
 def create_commercial_contact(body: CommercialContactIn):
     reference = f"ISA-COM-{secrets.token_hex(3).upper()}"
     now = datetime.now(timezone.utc).isoformat()
-    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    with sqlite3.connect(DB_PATH) as conn:
+    with get_pg_connection() as conn:
         conn.execute(
             """
             INSERT INTO contact_submissions (
                 reference, form_type, full_name, email, phone, company,
                 service, team_size, sla_estimate, contact_preference,
                 subject, message, created_at
-            ) VALUES (?, 'commercial', ?, ?, ?, ?, ?, ?, 'Menos de 4 h hábiles', 'email', ?, ?, ?)
+            ) VALUES (%s, 'commercial', %s, %s, %s, %s, %s, %s, 'Menos de 4 h hábiles', 'email', %s, %s, %s)
             """,
             (
                 reference,
@@ -107,15 +153,14 @@ def create_support_ticket(body: SupportTicketIn):
     reference = f"ISA-SUP-{secrets.token_hex(3).upper()}"
     now = datetime.now(timezone.utc).isoformat()
     sla = SLA_MAP[body.priority]
-    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    with sqlite3.connect(DB_PATH) as conn:
+    with get_pg_connection() as conn:
         conn.execute(
             """
             INSERT INTO contact_submissions (
                 reference, form_type, full_name, email, phone, client_code,
                 category, priority, sla_estimate, contact_preference,
                 subject, message, created_at
-            ) VALUES (?, 'support', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (%s, 'support', %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             """,
             (
                 reference,
@@ -138,15 +183,14 @@ def create_support_ticket(body: SupportTicketIn):
 
 @app.get("/api/submissions")
 def get_submissions(type: Literal["all", "commercial", "support"] = Query(default="all")):
-    with sqlite3.connect(DB_PATH) as conn:
-        conn.row_factory = sqlite3.Row
+    with get_pg_connection(dict_rows=True) as conn:
         if type == "all":
             rows = conn.execute(
                 "SELECT * FROM contact_submissions ORDER BY created_at DESC LIMIT 50"
             ).fetchall()
         else:
             rows = conn.execute(
-                "SELECT * FROM contact_submissions WHERE form_type = ? ORDER BY created_at DESC LIMIT 50",
+                "SELECT * FROM contact_submissions WHERE form_type = %s ORDER BY created_at DESC LIMIT 50",
                 (type,),
             ).fetchall()
     return {"items": [dict(r) for r in rows]}

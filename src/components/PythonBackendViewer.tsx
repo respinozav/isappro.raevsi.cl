@@ -55,7 +55,7 @@ export function PythonBackendViewer() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
-          <span>Consultas SQLite parametrizadas</span>
+          <span>Consultas PostgreSQL parametrizadas</span>
           <span aria-hidden="true">·</span>
           <span>Validación estricta de campos</span>
           <span aria-hidden="true">·</span>
@@ -121,7 +121,7 @@ export function PythonBackendViewer() {
           <Terminal className="h-3.5 w-3.5 text-[#F4A51C] shrink-0" aria-hidden="true" />
           <span className="font-mono">
             {tab === 'stdlib'
-              ? 'python3 backend/app.py  # Activo ahora en esta aplicación (sin dependencias externas)'
+              ? 'python backend/app.py  # Activo ahora en esta aplicación (PostgreSQL esquema bdisappro)'
               : 'uvicorn backend.fastapi_version:app --host 0.0.0.0 --port 8001 --reload'}
           </span>
         </div>
