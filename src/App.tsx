@@ -153,7 +153,9 @@ export default function App() {
                           ? isFreeAgent
                             ? 'bg-white/20 text-white'
                             : 'bg-[#F4A51C] text-[#102845]'
-                          : 'bg-[#F7F9FB] text-[#0AA35F] border border-slate-200'
+                          : isFreeAgent
+                            ? 'bg-[#0AA35F]/10 text-[#0AA35F] border border-[#0AA35F]/25'
+                            : 'bg-[#F4A51C]/15 text-[#F4A51C] border border-[#F4A51C]/35'
                       }`}
                     >
                       {isFreeAgent ? (

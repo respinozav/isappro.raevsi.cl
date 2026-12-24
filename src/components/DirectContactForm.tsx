@@ -28,6 +28,14 @@ const INITIAL_STATE: DirectContactState = {
   website: '',
 };
 
+function getDarkClientInputClass(hasError: boolean, extra = ''): string {
+  const base = `mt-1.5 w-full rounded-xl border bg-[#0B1D33] px-3.5 py-2.5 text-base sm:text-sm text-white placeholder:text-slate-400 transition-colors focus:outline-none focus:ring-2 ${extra}`;
+  if (hasError) {
+    return `${base} border-red-400 focus:border-red-400 focus:ring-red-400/30`;
+  }
+  return `${base} border-[#F4A51C]/55 focus:border-[#F4A51C] focus:ring-[#F4A51C]/30`;
+}
+
 export function DirectContactForm({onSubmitted}: DirectContactFormProps) {
   const [form, setForm] = useState<DirectContactState>(INITIAL_STATE);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
@@ -106,8 +114,8 @@ export function DirectContactForm({onSubmitted}: DirectContactFormProps) {
           </div>
         </div>
 
-        <div className="inline-flex items-center gap-2 rounded-full bg-[#0B1D33] px-3.5 py-1.5 text-xs font-medium text-[#34D399] self-start sm:self-auto">
-          <UserRound className="h-3.5 w-3.5" aria-hidden="true" />
+        <div className="inline-flex items-center gap-2 rounded-full bg-[#0B1D33] border border-[#F4A51C]/35 px-3.5 py-1.5 text-xs font-medium text-[#F4A51C] self-start sm:self-auto">
+          <UserRound className="h-3.5 w-3.5 text-[#F4A51C]" aria-hidden="true" />
           <span>Solo datos del cliente</span>
         </div>
       </div>
@@ -187,7 +195,7 @@ export function DirectContactForm({onSubmitted}: DirectContactFormProps) {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-4">
               <div>
                 <label htmlFor="dir-client-name" className="block text-sm font-medium text-slate-200">
-                  Nombre <span className="text-[#34D399]">*</span>
+                  Nombre <span className="text-[#F4A51C]">*</span>
                 </label>
                 <input
                   id="dir-client-name"
@@ -200,11 +208,7 @@ export function DirectContactForm({onSubmitted}: DirectContactFormProps) {
                   value={form.client_name}
                   onChange={(e) => updateField('client_name', e.target.value)}
                   aria-invalid={Boolean(fieldErrors.client_name)}
-                  className={`mt-1.5 w-full rounded-xl border bg-[#0B1D33] px-3.5 py-2.5 text-base sm:text-sm text-white placeholder:text-slate-400 transition-colors focus:outline-none focus:ring-2 focus:ring-[#0AA35F]/35 ${
-                    fieldErrors.client_name
-                      ? 'border-red-400 focus:border-red-400'
-                      : 'border-white/15 focus:border-[#0AA35F]'
-                  }`}
+                  className={getDarkClientInputClass(Boolean(fieldErrors.client_name))}
                 />
                 {fieldErrors.client_name && (
                   <p className="mt-1 flex items-center gap-1 text-xs text-red-300">
@@ -216,7 +220,7 @@ export function DirectContactForm({onSubmitted}: DirectContactFormProps) {
 
               <div>
                 <label htmlFor="dir-client-rut" className="block text-sm font-medium text-slate-200">
-                  RUT <span className="text-[#34D399]">*</span>
+                  RUT <span className="text-[#F4A51C]">*</span>
                 </label>
                 <input
                   id="dir-client-rut"
@@ -231,11 +235,7 @@ export function DirectContactForm({onSubmitted}: DirectContactFormProps) {
                   value={form.client_rut}
                   onChange={(e) => updateField('client_rut', formatRutInput(e.target.value))}
                   aria-invalid={Boolean(fieldErrors.client_rut)}
-                  className={`mt-1.5 w-full rounded-xl border bg-[#0B1D33] px-3.5 py-2.5 font-mono text-base sm:text-sm text-white placeholder:text-slate-400 transition-colors focus:outline-none focus:ring-2 focus:ring-[#0AA35F]/35 ${
-                    fieldErrors.client_rut
-                      ? 'border-red-400 focus:border-red-400'
-                      : 'border-white/15 focus:border-[#0AA35F]'
-                  }`}
+                  className={getDarkClientInputClass(Boolean(fieldErrors.client_rut), 'font-mono')}
                 />
                 {fieldErrors.client_rut && (
                   <p className="mt-1 flex items-center gap-1 text-xs text-red-300">
@@ -247,7 +247,7 @@ export function DirectContactForm({onSubmitted}: DirectContactFormProps) {
 
               <div>
                 <label htmlFor="dir-client-phone" className="block text-sm font-medium text-slate-200">
-                  Teléfono <span className="text-[#34D399]">*</span>
+                  Teléfono <span className="text-[#F4A51C]">*</span>
                 </label>
                 <input
                   id="dir-client-phone"
@@ -261,11 +261,7 @@ export function DirectContactForm({onSubmitted}: DirectContactFormProps) {
                   value={form.client_phone}
                   onChange={(e) => updateField('client_phone', e.target.value)}
                   aria-invalid={Boolean(fieldErrors.client_phone)}
-                  className={`mt-1.5 w-full rounded-xl border bg-[#0B1D33] px-3.5 py-2.5 text-base sm:text-sm text-white placeholder:text-slate-400 transition-colors focus:outline-none focus:ring-2 focus:ring-[#0AA35F]/35 ${
-                    fieldErrors.client_phone
-                      ? 'border-red-400 focus:border-red-400'
-                      : 'border-white/15 focus:border-[#0AA35F]'
-                  }`}
+                  className={getDarkClientInputClass(Boolean(fieldErrors.client_phone))}
                 />
                 {fieldErrors.client_phone && (
                   <p className="mt-1 flex items-center gap-1 text-xs text-red-300">
@@ -277,7 +273,7 @@ export function DirectContactForm({onSubmitted}: DirectContactFormProps) {
 
               <div>
                 <label htmlFor="dir-client-email" className="block text-sm font-medium text-slate-200">
-                  Correo <span className="text-[#34D399]">*</span>
+                  Correo <span className="text-[#F4A51C]">*</span>
                 </label>
                 <input
                   id="dir-client-email"
@@ -294,11 +290,7 @@ export function DirectContactForm({onSubmitted}: DirectContactFormProps) {
                   value={form.client_email}
                   onChange={(e) => updateField('client_email', e.target.value)}
                   aria-invalid={Boolean(fieldErrors.client_email)}
-                  className={`mt-1.5 w-full rounded-xl border bg-[#0B1D33] px-3.5 py-2.5 text-base sm:text-sm text-white placeholder:text-slate-400 transition-colors focus:outline-none focus:ring-2 focus:ring-[#0AA35F]/35 ${
-                    fieldErrors.client_email
-                      ? 'border-red-400 focus:border-red-400'
-                      : 'border-white/15 focus:border-[#0AA35F]'
-                  }`}
+                  className={getDarkClientInputClass(Boolean(fieldErrors.client_email))}
                 />
                 {fieldErrors.client_email && (
                   <p className="mt-1 flex items-center gap-1 text-xs text-red-300">
@@ -311,12 +303,12 @@ export function DirectContactForm({onSubmitted}: DirectContactFormProps) {
 
             <div className="pt-2 border-t border-white/10 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
               <p className="text-xs text-slate-300">
-                Los campos marcados con <span className="text-[#34D399] font-semibold">*</span> son obligatorios.
+                Los campos marcados con <span className="text-[#F4A51C] font-semibold">*</span> son obligatorios.
               </p>
               <button
                 type="submit"
                 disabled={submitting}
-                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl bg-[#0AA35F] px-6 py-3.5 text-sm font-semibold text-white hover:bg-[#08884E] disabled:opacity-60 disabled:cursor-not-allowed transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white whitespace-nowrap shrink-0"
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl bg-[#F4A51C] px-6 py-3.5 text-sm font-bold text-[#102845] hover:bg-[#E09412] disabled:opacity-60 disabled:cursor-not-allowed transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white whitespace-nowrap shrink-0"
               >
                 <Send className="h-4 w-4" aria-hidden="true" />
                 {submitting ? 'Guardando...' : 'Registrar Contacto Directo'}

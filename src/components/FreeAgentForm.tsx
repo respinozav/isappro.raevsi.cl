@@ -48,6 +48,16 @@ const INITIAL_STATE: FreeAgentFormState = {
   website: '',
 };
 
+function getFieldClass(hasError: boolean, tone: 'agent' | 'client', extra = ''): string {
+  const base = `mt-1.5 w-full rounded-xl border bg-white px-3.5 py-2.5 text-base sm:text-sm text-[#102845] placeholder:text-slate-400 transition-colors focus:outline-none focus:ring-2 ${extra}`;
+  if (hasError) {
+    return `${base} border-red-400 focus:border-red-500 focus:ring-red-500/25`;
+  }
+  return tone === 'agent'
+    ? `${base} border-[#0AA35F]/55 focus:border-[#0AA35F] focus:ring-[#0AA35F]/25`
+    : `${base} border-[#F4A51C]/70 focus:border-[#F4A51C] focus:ring-[#F4A51C]/25`;
+}
+
 export function FreeAgentForm({onSubmitted}: FreeAgentFormProps) {
   const [form, setForm] = useState<FreeAgentFormState>(INITIAL_STATE);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
@@ -264,9 +274,9 @@ export function FreeAgentForm({onSubmitted}: FreeAgentFormProps) {
             )}
 
             {/* Grupo 1: Agente Libre */}
-            <fieldset className="space-y-3.5 rounded-xl border border-slate-200 bg-[#F7F9FB]/70 p-4 sm:p-5">
+            <fieldset className="space-y-3.5 rounded-xl border border-[#0AA35F]/35 bg-[#F7F9FB]/70 p-4 sm:p-5">
               <legend className="flex items-center gap-2 px-2 text-xs font-bold uppercase tracking-wider text-[#0AA35F]">
-                <UserCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                <UserCheck className="h-3.5 w-3.5 text-[#0AA35F]" aria-hidden="true" />
                 Agente Libre
               </legend>
 
@@ -286,11 +296,7 @@ export function FreeAgentForm({onSubmitted}: FreeAgentFormProps) {
                     value={form.agent_name}
                     onChange={(e) => updateField('agent_name', e.target.value)}
                     aria-invalid={Boolean(fieldErrors.agent_name)}
-                    className={`mt-1.5 w-full rounded-xl border bg-white px-3.5 py-2.5 text-base sm:text-sm text-[#102845] placeholder:text-slate-400 transition-colors focus:outline-none focus:ring-2 focus:ring-[#0AA35F]/25 ${
-                      fieldErrors.agent_name
-                        ? 'border-red-400 focus:border-red-500'
-                        : 'border-slate-300 focus:border-[#0AA35F]'
-                    }`}
+                    className={getFieldClass(Boolean(fieldErrors.agent_name), 'agent')}
                   />
                   {fieldErrors.agent_name && (
                     <p className="mt-1 flex items-center gap-1 text-xs text-red-700">
@@ -316,11 +322,7 @@ export function FreeAgentForm({onSubmitted}: FreeAgentFormProps) {
                     value={form.agent_phone}
                     onChange={(e) => updateField('agent_phone', e.target.value)}
                     aria-invalid={Boolean(fieldErrors.agent_phone)}
-                    className={`mt-1.5 w-full rounded-xl border bg-white px-3.5 py-2.5 text-base sm:text-sm text-[#102845] placeholder:text-slate-400 transition-colors focus:outline-none focus:ring-2 focus:ring-[#0AA35F]/25 ${
-                      fieldErrors.agent_phone
-                        ? 'border-red-400 focus:border-red-500'
-                        : 'border-slate-300 focus:border-[#0AA35F]'
-                    }`}
+                    className={getFieldClass(Boolean(fieldErrors.agent_phone), 'agent')}
                   />
                   {fieldErrors.agent_phone && (
                     <p className="mt-1 flex items-center gap-1 text-xs text-red-700">
@@ -349,11 +351,7 @@ export function FreeAgentForm({onSubmitted}: FreeAgentFormProps) {
                     value={form.agent_email}
                     onChange={(e) => updateField('agent_email', e.target.value)}
                     aria-invalid={Boolean(fieldErrors.agent_email)}
-                    className={`mt-1.5 w-full rounded-xl border bg-white px-3.5 py-2.5 text-base sm:text-sm text-[#102845] placeholder:text-slate-400 transition-colors focus:outline-none focus:ring-2 focus:ring-[#0AA35F]/25 ${
-                      fieldErrors.agent_email
-                        ? 'border-red-400 focus:border-red-500'
-                        : 'border-slate-300 focus:border-[#0AA35F]'
-                    }`}
+                    className={getFieldClass(Boolean(fieldErrors.agent_email), 'agent')}
                   />
                   {fieldErrors.agent_email && (
                     <p className="mt-1 flex items-center gap-1 text-xs text-red-700">
@@ -366,8 +364,8 @@ export function FreeAgentForm({onSubmitted}: FreeAgentFormProps) {
             </fieldset>
 
             {/* Grupo 2: Cliente */}
-            <fieldset className="space-y-3.5 rounded-xl border border-slate-200 bg-white p-4 sm:p-5">
-              <legend className="flex items-center gap-2 px-2 text-xs font-bold uppercase tracking-wider text-[#102845]">
+            <fieldset className="space-y-3.5 rounded-xl border border-[#F4A51C]/50 bg-[#FFFBF2]/40 p-4 sm:p-5">
+              <legend className="flex items-center gap-2 px-2 text-xs font-bold uppercase tracking-wider text-[#B45309]">
                 <Users className="h-3.5 w-3.5 text-[#F4A51C]" aria-hidden="true" />
                 Cliente
               </legend>
@@ -375,7 +373,7 @@ export function FreeAgentForm({onSubmitted}: FreeAgentFormProps) {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div>
                   <label htmlFor="agl-client-name" className="block text-sm font-medium text-[#102845]">
-                    Nombre <span className="text-[#0AA35F]">*</span>
+                    Nombre <span className="text-[#F4A51C]">*</span>
                   </label>
                   <input
                     id="agl-client-name"
@@ -387,11 +385,7 @@ export function FreeAgentForm({onSubmitted}: FreeAgentFormProps) {
                     value={form.client_name}
                     onChange={(e) => updateField('client_name', e.target.value)}
                     aria-invalid={Boolean(fieldErrors.client_name)}
-                    className={`mt-1.5 w-full rounded-xl border bg-white px-3.5 py-2.5 text-base sm:text-sm text-[#102845] placeholder:text-slate-400 transition-colors focus:outline-none focus:ring-2 focus:ring-[#0AA35F]/25 ${
-                      fieldErrors.client_name
-                        ? 'border-red-400 focus:border-red-500'
-                        : 'border-slate-300 focus:border-[#0AA35F]'
-                    }`}
+                    className={getFieldClass(Boolean(fieldErrors.client_name), 'client')}
                   />
                   {fieldErrors.client_name && (
                     <p className="mt-1 flex items-center gap-1 text-xs text-red-700">
@@ -403,7 +397,7 @@ export function FreeAgentForm({onSubmitted}: FreeAgentFormProps) {
 
                 <div>
                   <label htmlFor="agl-client-rut" className="block text-sm font-medium text-[#102845]">
-                    RUT <span className="text-[#0AA35F]">*</span>
+                    RUT <span className="text-[#F4A51C]">*</span>
                   </label>
                   <input
                     id="agl-client-rut"
@@ -418,11 +412,7 @@ export function FreeAgentForm({onSubmitted}: FreeAgentFormProps) {
                     value={form.client_rut}
                     onChange={(e) => updateField('client_rut', formatRutInput(e.target.value))}
                     aria-invalid={Boolean(fieldErrors.client_rut)}
-                    className={`mt-1.5 w-full rounded-xl border bg-white px-3.5 py-2.5 font-mono text-base sm:text-sm text-[#102845] placeholder:text-slate-400 transition-colors focus:outline-none focus:ring-2 focus:ring-[#0AA35F]/25 ${
-                      fieldErrors.client_rut
-                        ? 'border-red-400 focus:border-red-500'
-                        : 'border-slate-300 focus:border-[#0AA35F]'
-                    }`}
+                    className={getFieldClass(Boolean(fieldErrors.client_rut), 'client', 'font-mono')}
                   />
                   {fieldErrors.client_rut && (
                     <p className="mt-1 flex items-center gap-1 text-xs text-red-700">
@@ -434,7 +424,7 @@ export function FreeAgentForm({onSubmitted}: FreeAgentFormProps) {
 
                 <div>
                   <label htmlFor="agl-client-phone" className="block text-sm font-medium text-[#102845]">
-                    Teléfono <span className="text-[#0AA35F]">*</span>
+                    Teléfono <span className="text-[#F4A51C]">*</span>
                   </label>
                   <input
                     id="agl-client-phone"
@@ -447,11 +437,7 @@ export function FreeAgentForm({onSubmitted}: FreeAgentFormProps) {
                     value={form.client_phone}
                     onChange={(e) => updateField('client_phone', e.target.value)}
                     aria-invalid={Boolean(fieldErrors.client_phone)}
-                    className={`mt-1.5 w-full rounded-xl border bg-white px-3.5 py-2.5 text-base sm:text-sm text-[#102845] placeholder:text-slate-400 transition-colors focus:outline-none focus:ring-2 focus:ring-[#0AA35F]/25 ${
-                      fieldErrors.client_phone
-                        ? 'border-red-400 focus:border-red-500'
-                        : 'border-slate-300 focus:border-[#0AA35F]'
-                    }`}
+                    className={getFieldClass(Boolean(fieldErrors.client_phone), 'client')}
                   />
                   {fieldErrors.client_phone && (
                     <p className="mt-1 flex items-center gap-1 text-xs text-red-700">
@@ -463,7 +449,7 @@ export function FreeAgentForm({onSubmitted}: FreeAgentFormProps) {
 
                 <div>
                   <label htmlFor="agl-client-email" className="block text-sm font-medium text-[#102845]">
-                    Correo <span className="text-[#0AA35F]">*</span>
+                    Correo <span className="text-[#F4A51C]">*</span>
                   </label>
                   <input
                     id="agl-client-email"
@@ -479,11 +465,7 @@ export function FreeAgentForm({onSubmitted}: FreeAgentFormProps) {
                     value={form.client_email}
                     onChange={(e) => updateField('client_email', e.target.value)}
                     aria-invalid={Boolean(fieldErrors.client_email)}
-                    className={`mt-1.5 w-full rounded-xl border bg-white px-3.5 py-2.5 text-base sm:text-sm text-[#102845] placeholder:text-slate-400 transition-colors focus:outline-none focus:ring-2 focus:ring-[#0AA35F]/25 ${
-                      fieldErrors.client_email
-                        ? 'border-red-400 focus:border-red-500'
-                        : 'border-slate-300 focus:border-[#0AA35F]'
-                    }`}
+                    className={getFieldClass(Boolean(fieldErrors.client_email), 'client')}
                   />
                   {fieldErrors.client_email && (
                     <p className="mt-1 flex items-center gap-1 text-xs text-red-700">
